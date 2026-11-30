@@ -23,6 +23,14 @@ class MemoryStorage {
   removeItem(key) { this.values.delete(key); }
 }
 
+test("expected HEIC display fallback is not logged as an error before successful conversion", () => {
+  assert.match(mainApp, /expectedHeicFallback/);
+  assert.match(mainApp, /image\.heic\.fallback\.required/);
+  assert.match(mainApp, /canUseClientHeicFallback/);
+  assert.match(mainApp, /image\.heic\.client-convert\.failed/);
+  assert.match(mainApp, /image\.heic\.client-convert\.success/);
+});
+
 test("CF-compatible main client exposes a one-click switch to full-direct mode", () => {
   assert.match(mainHTML, /id="debug-log-button"/);
   assert.match(mainHTML, /id="debug-dialog"/);
