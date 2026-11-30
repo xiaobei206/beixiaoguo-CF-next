@@ -186,19 +186,15 @@ function renderDirectDebug() {
   const assessment = directDiagnosticAssessment();
   const assessmentNode = $("#direct-debug-assessment");
   if (assessmentNode) assessmentNode.textContent =
-    assessment.headline + "
-" + assessment.detail + "
-建议：" + assessment.recommendation +
-    "
-本次运行统计：" + JSON.stringify(assessment.counts);
+    assessment.headline + "\n" + assessment.detail + "\n建议：" + assessment.recommendation +
+    "\n本次运行统计：" + JSON.stringify(assessment.counts);
   if (output) {
     output.textContent = directDebugEvents.map((item) =>
       item.time + " " + (item.seq ? "#" + item.seq : "") +
       (Number.isFinite(item.elapsedMs) ? " +" + item.elapsedMs + "ms" : "") +
       " [" + String(item.level || "debug").toUpperCase() + "] " +
       item.event + " " + JSON.stringify(item.detail || {})
-    ).join("
-") || "等待自动初始化与推荐请求事件…";
+    ).join("\n") || "等待自动初始化与推荐请求事件…";
     output.scrollTop = output.scrollHeight;
   }
 }
