@@ -5,6 +5,7 @@ const COOKIE_SENTINEL = "__bxg_browser_managed_cookie__";
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 
 let runtimePromise = null;
+let transportRequestSequence = 0;
 
 export function normalizeBrowserProfile(rawProfile) {
   const profile = JSON.parse(String(rawProfile));
@@ -128,81 +129,92 @@ async function readResponseLimited(response, maxBytes) {
 export function createBrowserTransport(fetchImpl = globalThis.fetch, options = {}) {
   const timeoutMs = options.timeoutMs || 30000;
   const maxBytes = options.maxResponseBytes || MAX_RESPONSE_BYTES;
+  const clientOrigin = options.clientOrigin || (globalThis.location && globalThis.location.origin) || "";
   if (typeof fetchImpl !== "function") throw new TypeError("Fetch is unavailable");
   const onEvent = typeof options.onEvent === "function" ? options.onEvent : () => {};
-  const emit = (level, event, detail) => {
-    try { onEvent({ level, event, detail: detail || {} }); } catch {}
-  };
+  const emit = (level, event, detail) => { try { onEvent({ level, event, detail: detail || {} }); } catch {} };
   return async function transport(request) {
     const controller = new AbortController();
     const startedAt = Date.now();
-    let target = "invalid-url";
-    let queryKeys = [];
+    const requestId = "req-" + (++transportRequestSequence);
+    let target = "invalid-url", targetOrigin = "", queryKeys = [];
     try {
       const parsed = new URL(String(request.url || ""));
-      target = parsed.origin + parsed.pathname;
+      target = parsed.origin + parsed.pathname; targetOrigin = parsed.origin;
       queryKeys = Array.from(new Set(Array.from(parsed.searchParams.keys())));
     } catch {}
     const requestedHeaders = Object.keys(request.headers || {});
+    const lowerHeaders = Object.fromEntries(Object.entries(request.headers || {}).map(([name, value]) => [name.toLowerCase(), String(value)]));
+    const method = String(request.method || "GET").toUpperCase();
+    const crossOrigin = !!(clientOrigin && targetOrigin && targetOrigin !== clientOrigin);
+    const safelistedHeaderNames = new Set(["accept", "accept-language", "content-language", "content-type", "range"]);
+    const nonSimpleHeaderNames = requestedHeaders.filter((name) => !safelistedHeaderNames.has(name.toLowerCase()));
+    const contentType = (lowerHeaders["content-type"] || "").split(";")[0].trim().toLowerCase();
+    const safeContentTypes = new Set(["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"]);
+    const unsafeContentType = !!contentType && !safeContentTypes.has(contentType);
+    const preflightReasons = [];
+    if (!["GET", "HEAD", "POST"].includes(method)) preflightReasons.push("non-simple method " + method);
+    if (nonSimpleHeaderNames.length) preflightReasons.push("non-safelisted header names: " + nonSimpleHeaderNames.join(", "));
+    if (unsafeContentType) preflightReasons.push("non-safelisted content-type: " + contentType);
+    const preflightLikely = crossOrigin && preflightReasons.length > 0;
+    const requestContext = { requestId, target, crossOrigin, preflightLikely, preflightReasons };
     emit("debug", "transport.request", {
-      method: String(request.method || "GET").toUpperCase(),
-      target, queryKeys, headerNames: requestedHeaders,
+      ...requestContext, method, queryKeys, headerNames: requestedHeaders, nonSimpleHeaderNames, contentType,
       bodyBytes: request.body && Number(request.body.byteLength || request.body.length) || 0,
-      credentials: "include", cache: "no-store"
+      credentials: "include", cache: "no-store", timeoutMs
     });
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let responseReceived = false;
     try {
       const headers = {};
       for (const [name, value] of Object.entries(request.headers || {})) {
         const lower = name.toLowerCase();
-        if (lower === "cookie" || lower === "host" || lower === "content-length" ||
-            lower === "origin" || lower === "referer" || lower.startsWith("sec-")) continue;
+        if (lower === "cookie" || lower === "host" || lower === "content-length" || lower === "origin" || lower === "referer" || lower.startsWith("sec-")) continue;
         headers[name] = value;
       }
-      const method = String(request.method || "GET").toUpperCase();
-      const init = {
-        method,
-        headers,
-        credentials: "include",
-        redirect: "follow",
-        cache: "no-store",
-        signal: controller.signal,
-      };
+      const init = { method, headers, credentials: "include", redirect: "follow", cache: "no-store", signal: controller.signal };
       if (method !== "GET" && method !== "HEAD") init.body = request.body || new Uint8Array(0);
       const response = await fetchImpl(request.url, init);
+      responseReceived = true;
       const responseHeaders = {};
       response.headers.forEach((value, name) => { responseHeaders[name.toLowerCase()] = value; });
       emit(response.ok ? "info" : "warn", "transport.response", {
-        method, target, status: response.status, ok: response.ok,
-        durationMs: Date.now() - startedAt,
+        ...requestContext, method, status: response.status, ok: response.ok, durationMs: Date.now() - startedAt,
         responseHeaders: Object.fromEntries([
-          "content-type", "content-length", "content-range", "accept-ranges",
-          "access-control-allow-origin", "access-control-allow-credentials",
-          "access-control-allow-methods", "access-control-allow-headers", "vary",
+          "content-type", "content-length", "content-range", "accept-ranges", "access-control-allow-origin",
+          "access-control-allow-credentials", "access-control-allow-methods", "access-control-allow-headers", "vary",
           "server", "cf-ray", "x-cache", "retry-after"
         ].filter((name) => responseHeaders[name] != null).map((name) => [name, responseHeaders[name]]))
       });
+      const bodyReadStartedAt = Date.now();
       const body = await readResponseLimited(response, maxBytes);
-      // Browser Fetch exposes the decompressed body; do not let Go try to gunzip it again.
-      delete responseHeaders["content-encoding"];
-      delete responseHeaders["content-length"];
+      emit(response.ok ? "debug" : "warn", "transport.body.read", {
+        ...requestContext, status: response.status, bytes: body.byteLength,
+        durationMs: Date.now() - bodyReadStartedAt, totalDurationMs: Date.now() - startedAt
+      });
+      delete responseHeaders["content-encoding"]; delete responseHeaders["content-length"];
       return { status: response.status, headers: responseHeaders, cookies: {}, body };
     } catch (error) {
       const errorName = String(error && error.name || "Error");
       const errorMessage = String(error && error.message || error || "Unknown transport error");
+      const errorCategory = errorName === "AbortError" ? "timeout" :
+        responseReceived ? "response-body-read-failure" :
+        errorName === "TypeError" && /Failed to fetch/i.test(errorMessage) ? "fetch-unreadable" : "transport-failure";
       emit("error", "transport.error", {
-        method: String(request.method || "GET").toUpperCase(), target, queryKeys,
-        durationMs: Date.now() - startedAt, errorName, errorMessage,
-        hint: errorName === "TypeError"
-          ? "Fetch 未返回可读 Response；常见于 CORS/OPTIONS 预检、TLS、DNS 或网络失败，单凭此错误不能判定是哪一种。"
-          : errorName === "AbortError" ? "请求超出浏览器传输超时。" : ""
+        ...requestContext, method, queryKeys, headerNames: requestedHeaders, nonSimpleHeaderNames, contentType,
+        durationMs: Date.now() - startedAt, errorName, errorMessage, errorCategory,
+        responseReceived, timedOut: controller.signal.aborted,
+        hint: errorCategory === "fetch-unreadable"
+          ? preflightLikely
+            ? "请求跨域且包含非简单请求头/Content-Type，浏览器很可能发起 OPTIONS 预检；Fetch 没有暴露可读取的 Response，脚本无法读取被拦截的预检结果。TLS、DNS 或网络失败也仍可能。请结合 DevTools Network 核实。"
+            : "Fetch 未返回可读取的 Response；可能是 CORS、TLS、DNS 或网络失败，单凭此错误不能判定原因。"
+          : errorCategory === "timeout" ? "请求超出浏览器传输超时。" :
+            responseReceived ? "已收到 HTTP 响应，但读取响应正文时失败；查看前面的 transport.response 和本事件的 requestId。" : ""
       });
-      if (error && error.name === "AbortError") throw new Error("上游请求超时（30 秒）；请在 DEBUG 查看 transport.error 事件。");
-      if (error instanceof TypeError) throw new Error("浏览器 Fetch 未能读取上游响应（" + error.message + "）；请在 DEBUG 查看请求阶段、目标主机和浏览器错误。");
+      if (error && error.name === "AbortError") throw new Error("上游请求超时（" + timeoutMs + " ms）；请在 DEBUG 查看 transport.error 事件。");
+      if (error instanceof TypeError && !responseReceived) throw new Error("浏览器 Fetch 未能读取上游响应（" + error.message + "）；请在 DEBUG 查看请求 ID、跨域/预检提示和浏览器错误。");
       throw error;
-    } finally {
-      clearTimeout(timer);
-    }
+    } finally { clearTimeout(timer); }
   };
 }
 
@@ -252,11 +264,26 @@ async function ensureWasmRuntime() {
 }
 
 export async function createOpenHongguoClient(options = {}) {
-  const wasm = await ensureWasmRuntime();
+  const onEvent = typeof options.onEvent === "function" ? options.onEvent : () => {};
+  const emit = (level, event, detail = {}) => { try { onEvent({ level, event, detail }); } catch {} };
+  const wasmStartedAt = Date.now();
+  emit("info", "sdk.wasm.load.start", { secureContext: !!globalThis.isSecureContext });
+  let wasm;
+  try {
+    wasm = await ensureWasmRuntime();
+    emit("info", "sdk.wasm.load.ready", { durationMs: Date.now() - wasmStartedAt });
+  } catch (error) {
+    emit("error", "sdk.wasm.load.failed", {
+      durationMs: Date.now() - wasmStartedAt,
+      errorName: String(error && error.name || "Error"),
+      message: String(error && error.message || error || "WASM load failed")
+    });
+    throw error;
+  }
   const bridge = wasm.newClient({
     transport: createBrowserTransport(options.fetchImpl || globalThis.fetch, {
       ...(options.transportOptions || {}),
-      onEvent: options.onEvent
+      onEvent
     }),
     profile: createIndexedDBProfileStore({ indexedDBImpl: options.indexedDBImpl, onEvent: options.onEvent }),
     options: JSON.stringify({
