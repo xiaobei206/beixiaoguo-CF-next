@@ -125,6 +125,7 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
 .direct-debug-head { display:flex; justify-content:space-between; align-items:flex-start; gap:15px; }
 .direct-debug-head h2 { margin:0; font-size:22px; }
 .direct-debug-summary { margin:14px 0; padding:12px; border:1px solid #39363f; border-radius:10px; color:#d7cfbc; font-size:12px; line-height:1.6; }
+.direct-debug-assessment { margin:10px 0 14px; padding:13px; border:1px solid #5a4935; border-radius:10px; background:#201c18; color:#e7dcc5; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; line-height:1.65; }
 .direct-debug-actions { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
 .direct-debug-output { box-sizing:border-box; margin:0; padding:14px; max-height:48vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid #38353f; border-radius:12px; background:#0c0c10; color:#ddd8ce; font:11px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace; }
 .direct-mode-picker { display:grid; gap:9px; margin:14px 0; padding:12px; border:1px solid #39363f; border-radius:12px; }
