@@ -1,11 +1,11 @@
 # 贝小果 Next 当前交接状态
 
-## 当前阶段：v0.1.26 — CF 完整基线 + 可切换全直连实验
+## 当前阶段：v0.1.27 — 全直连自动加载与可判读 DEBUG
 
 用户明确要求 Next 仍以“用户直连”为初衷，但需要比较不同程度的直连，不应因为全直连失败就放弃完整功能。当前实现把两种链路放在同一个 Next 测试站：
 
 - 主页混合模式：迁入维护仓库的完整主页/API/DEBUG/图片/播放/CENC Range 解密链路。
-- 全直连实验：/direct.html 由浏览器运行 Go/WASM 的 openhongguo SDK；浏览器直接触发匿名设备注册和内容请求，并直接把媒体源交给本地播放器。
+- 全直连实验：/direct.html 由浏览器运行 Go/WASM 的 openhongguo SDK；页面进入后自动尝试匿名设备注册与推荐加载，不需要首次手动点击。失败后保留手动重试，但不会无限自动重试。浏览器直接发起匿名设备注册和内容请求，并把媒体源交给本地播放器。
 
 主页 DEBUG 里可以一键进全直连实验；全直连 DEBUG 里可切回混合模式。
 
@@ -28,6 +28,14 @@ openhongguo: transport failure: https://log5-applog-lq.fqnovel.com/service/2/dev
 
 迁移参考源是维护仓库 xiaobei206/beixiaoguo-CF 的 main SHA 4cc804372eaceb9187b890a3f5bffcd9db11de6b。生产仓库只读，未修改其代码、正式域名或配置。
 
+## v0.1.27 全直连自动加载与 DEBUG 增强
+
+- 页面启动后自动执行一次推荐加载；请求防重入，失败后显示实际错误并保留手动重试入口。切换到 /direct.html 后同样自动执行。
+- DEBUG 事件增加每次页面运行 ID、事件序号与自本次打开以来的耗时；诊断包提供当前运行计数、推荐加载结果及分层判断。
+- 传输层为每个请求分配 requestId，并关联 request/response/body-read/error 事件；记录跨域标记、非简单请求头、Content-Type 和“很可能触发 OPTIONS 预检”的依据。该判断是启发式提示，不假称浏览器脚本能读取被拦截的 OPTIONS 响应。
+- 新增 WASM 加载阶段、浏览器在线/离线、页面可见性、CSP 拦截、网络能力、缓冲范围与播放倍率等诊断字段；不记录请求头值、查询参数值、完整签名 URL、Cookie 或内容密钥。
+- 用户实测全直连仍在 log5-applog-lq.fqnovel.com/service/2/device_register/ 遇到 TypeError: Failed to fetch。跨域预检是重点怀疑点，但 TLS/DNS/网络仍未排除。自动加载解决无需手动启动和日志完整度，不会绕过浏览器 CORS 安全边界。
+
 ## 全直连 DEBUG
 
 assets/openhongguo-runtime.js 在请求阶段发出本地诊断事件：
@@ -48,7 +56,7 @@ assets/openhongguo-runtime.js 在请求阶段发出本地诊断事件：
 - Next CI 修复提交：3ea04b84aec5a493ba9d1ed3131f2c4a4c16d04b。
 - CI Run #46336596178：通过；https://github.com/xiaobei206/beixiaoguo-CF-next/actions/runs/46336596178。
 - 当前 main 截至本交接文档变更前为 3ea04b84aec5a493ba9d1ed3131f2c4a4c16d04b；文档同步会产生一个新的 docs commit。
-- 独立 HTTPS 测试站：尚未部署/实测确认。
+- Next 测试站：https://beixiaoguo-cf-next-test.pages.dev/；用户已提供 v0.1.26 的真实浏览器 DEBUG。v0.1.27 是否已经由 Pages 自动部署，仍需单独核验，不能用 CI 单独证明。
 - 生产维护仓库 xiaobei206/beixiaoguo-CF、生产 Pages、域名与 Worker route：本轮未修改。
 - 生产 fork/线上实际 Worker 版本：不作为本轮验收目标，也未声称已更新。
 
