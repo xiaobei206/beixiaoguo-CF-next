@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#111116">
   <meta name="description" content="贝小果 Next 全直连实验：浏览器本地 SDK、匿名 API 与媒体 CDN 直接访问。">
   <title>贝小果 Next · 全直连实验</title>
-  <link rel="stylesheet" href="/assets/direct-client.css?v=0.1.26">
+  <link rel="stylesheet" href="/assets/direct-client.css?v=0.1.27">
 </head>
 <body>
   <div class="app-shell">
@@ -25,7 +25,7 @@
       <div class="welcome-fruit" aria-hidden="true">直</div>
     </section>
 
-    <div id="app-status" class="app-status" role="status" aria-live="polite">全直连试验模式。点击加载推荐后，浏览器会尝试执行真实匿名 SDK 请求。</div>
+    <div id="app-status" class="app-status" role="status" aria-live="polite">正在启动全直连模式：页面会自动初始化浏览器 SDK 并尝试加载推荐。</div>
     <nav class="main-nav" aria-label="主导航">
       <button type="button" data-view="discover" class="active">推荐</button>
       <button type="button" data-view="search">搜索</button>
@@ -36,9 +36,9 @@
       <section id="discover-view" class="view-panel">
         <div class="section-heading">
           <div><p class="eyebrow">DIRECT DISCOVER</p><h2>为你推荐</h2><p class="section-description">直接从浏览器调用匿名发现接口；注册或请求失败时，DEBUG 会记录目标主机、方法、浏览器错误与已暴露响应头。</p></div>
-          <button id="load-discover" class="primary-button" type="button">加载推荐 ↗</button>
+          <button id="load-discover" class="primary-button" type="button">重新加载推荐 ↻</button>
         </div>
-        <div id="catalog-results" class="results-area"><div class="empty-state"><span class="empty-icon">✦</span><h3>开始全直连验证</h3><p>点击“加载推荐”开始真实的匿名 SDK 请求。</p></div></div>
+        <div id="catalog-results" class="results-area"><div class="empty-state"><span class="empty-icon">✦</span><h3>正在自动验证全直连</h3><p>页面打开后会自动执行匿名设备注册与推荐请求。失败后无需再次手动加载才能生成 DEBUG 日志。</p></div></div>
       </section>
 
       <section id="search-view" class="view-panel" hidden>
@@ -55,7 +55,7 @@
       <section id="detail-view" class="detail-panel" hidden></section>
       <section id="player-panel" class="player-panel" hidden></section>
     </main>
-    <footer class="app-footer"><span>贝小果 Next <strong>0.1.26</strong></span><span>全直连模式 · 无本站账号 · 本地收藏与历史</span></footer>
+    <footer class="app-footer"><span>贝小果 Next <strong>0.1.27</strong></span><span>全直连模式 · 无本站账号 · 本地收藏与历史</span></footer>
   </div>
 
   <dialog id="direct-debug-dialog" class="direct-debug-dialog">
@@ -65,6 +65,7 @@
         <button id="direct-debug-close" class="icon-action" type="button">关闭</button>
       </div>
       <div id="direct-debug-summary" class="direct-debug-summary"></div>
+      <div id="direct-debug-assessment" class="direct-debug-assessment" role="status" aria-live="polite">等待自动连接结果…</div>
       <div class="direct-mode-picker">
         <label for="direct-mode-select">连接等级</label>
         <select id="direct-mode-select">
@@ -81,6 +82,6 @@
       <pre id="direct-debug-output" class="direct-debug-output">等待请求事件…</pre>
     </div>
   </dialog>
-  <script type="module" src="/assets/direct-app.js?v=0.1.26"></script>
+  <script type="module" src="/assets/direct-app.js?v=0.1.27"></script>
 </body>
 </html>
