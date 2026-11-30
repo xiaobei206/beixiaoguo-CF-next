@@ -19,9 +19,22 @@ try {
   const saved = JSON.parse(sessionStorage.getItem(DIRECT_DEBUG_KEY) || "[]");
   if (Array.isArray(saved)) directDebugEvents = saved.slice(-DIRECT_DEBUG_LIMIT);
 } catch {}
+const DIRECT_APP_VERSION = "0.1.27";
+const DIRECT_PAGE_STARTED_AT = performance.now();
+const DIRECT_PAGE_RUN_ID = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+  ? crypto.randomUUID()
+  : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+let directEventSequence = directDebugEvents.reduce((max, item) => Math.max(max, Number(item.seq) || 0), 0);
+let directLoadInFlight = false;
+let directLoadAttemptCount = 0;
 
 function debugWrite(level, event, detail = {}) {
-  const entry = { time: new Date().toISOString(), level, event, detail };
+  const entry = {
+    seq: ++directEventSequence,
+    pageRunId: DIRECT_PAGE_RUN_ID,
+    elapsedMs: Math.max(0, Math.round(performance.now() - DIRECT_PAGE_STARTED_AT)),
+    time: new Date().toISOString(), level, event, detail
+  };
   directDebugEvents.push(entry);
   if (directDebugEvents.length > DIRECT_DEBUG_LIMIT) directDebugEvents.splice(0, directDebugEvents.length - DIRECT_DEBUG_LIMIT);
   try { sessionStorage.setItem(DIRECT_DEBUG_KEY, JSON.stringify(directDebugEvents)); } catch {}
@@ -37,10 +50,16 @@ function mediaDiagnostics(video) {
     const url = new URL(video.currentSrc || video.src || "", location.href);
     mediaTarget = url.origin + url.pathname;
   } catch {}
+  let bufferedEnd = 0;
+  try {
+    if (video.buffered && video.buffered.length) bufferedEnd = Math.round(video.buffered.end(video.buffered.length - 1) * 100) / 100;
+  } catch {}
   return {
     mediaTarget, networkState: video.networkState, readyState: video.readyState,
-    paused: video.paused, ended: video.ended, currentTime: Number.isFinite(video.currentTime) ? Math.round(video.currentTime * 100) / 100 : null,
+    paused: video.paused, ended: video.ended, seeking: video.seeking, playbackRate: video.playbackRate,
+    currentTime: Number.isFinite(video.currentTime) ? Math.round(video.currentTime * 100) / 100 : null,
     duration: Number.isFinite(video.duration) ? Math.round(video.duration * 100) / 100 : null,
+    bufferedEnd, bufferedRanges: video.buffered ? video.buffered.length : 0,
     videoWidth: video.videoWidth, videoHeight: video.videoHeight,
     errorCode: video.error ? video.error.code : 0,
     errorMessage: video.error ? String(video.error.message || "") : ""
@@ -49,9 +68,11 @@ function mediaDiagnostics(video) {
 
 function directCapabilities() {
   const video = document.createElement("video");
+  const connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
   return {
     secureContext: !!globalThis.isSecureContext,
     online: navigator.onLine,
+    cookieEnabled: navigator.cookieEnabled,
     wasm: typeof WebAssembly === "object",
     indexedDB: typeof indexedDB !== "undefined",
     fetch: typeof fetch === "function",
@@ -59,10 +80,93 @@ function directCapabilities() {
     eme: typeof navigator.requestMediaKeySystemAccess === "function",
     h264: video.canPlayType('video/mp4; codecs="avc1.42E01E"'),
     hevc: video.canPlayType('video/mp4; codecs="hvc1.1.6.L93.B0"'),
-    userAgent: navigator.userAgent,
-    language: navigator.language,
-    platform: navigator.platform || "",
-    viewport: window.innerWidth + "x" + window.innerHeight
+    network: connection ? {
+      effectiveType: connection.effectiveType || "",
+      downlinkMbps: Number.isFinite(connection.downlink) ? connection.downlink : null,
+      rttMs: Number.isFinite(connection.rtt) ? connection.rtt : null,
+      saveData: !!connection.saveData
+    } : null,
+    userAgent: navigator.userAgent, language: navigator.language, platform: navigator.platform || "",
+    visibilityState: document.visibilityState, viewport: window.innerWidth + "x" + window.innerHeight
+  };
+}
+
+function currentRunEvents() {
+  return directDebugEvents.filter((item) => item.pageRunId === DIRECT_PAGE_RUN_ID);
+}
+
+function directDiagnosticAssessment() {
+  const events = currentRunEvents();
+  const latest = (name) => [...events].reverse().find((item) => item.event === name);
+  const latestOf = (names) => events.filter((item) => names.includes(item.event)).sort((a, b) => (b.seq || 0) - (a.seq || 0))[0];
+  const requests = events.filter((item) => item.event === "transport.request");
+  const responses = events.filter((item) => item.event === "transport.response");
+  const failures = events.filter((item) => item.event === "transport.error");
+  const lastSuccess = latest("discover.load.success");
+  const lastFailure = latest("discover.load.failed");
+  const lastTransportFailure = latest("transport.error");
+  const lastSDKFailure = latest("sdk.call.failed");
+  const lastSDKSuccess = latest("sdk.call.success");
+  const lastPlaying = latest("player.media.playing");
+  const lastMediaError = latestOf(["player.media.error", "player.media.stalled"]);
+  const lastResponse = responses[responses.length - 1];
+  const transportDetail = lastTransportFailure && lastTransportFailure.detail || {};
+  const newerTransportError = lastTransportFailure && (!lastResponse || lastTransportFailure.seq > lastResponse.seq);
+  const discoverySucceededLast = lastSuccess && (!lastFailure || lastSuccess.seq > lastFailure.seq);
+  const discoveryFailedLast = lastFailure && (!lastSuccess || lastFailure.seq > lastSuccess.seq);
+  const playingNow = lastPlaying && (!lastMediaError || lastPlaying.seq > lastMediaError.seq);
+  let state = "starting";
+  let headline = "正在自动尝试连接上游";
+  let detail = "页面启动后会自动初始化 SDK 并请求推荐；请求结果会在下方事件中显示。";
+  let recommendation = "等待首次推荐请求完成。";
+  if (playingNow) {
+    state = "playing"; headline = "媒体已进入 playing 状态";
+    detail = "浏览器已开始播放；结合缓冲进度、readyState、waiting 和 stalled 事件判断后续卡顿。";
+    recommendation = "若出现卡顿，请比较媒体请求目标、缓冲进度与 waiting/stalled 事件时间线。";
+  } else if (discoverySucceededLast) {
+    state = "success";
+    const result = lastSuccess.detail || {};
+    headline = "推荐已加载";
+    detail = "触发方式：" + (result.trigger || "unknown") + "；条目数：" + (result.itemCount ?? "未知") + "；耗时：" + (result.durationMs ?? "未知") + " ms。";
+    recommendation = failures.length ? "推荐成功，但会话中也出现过传输失败；检查对应 Request ID，避免把单个失败误判为全链路失败。" : "可以继续测试搜索、详情、分集和播放模型。";
+  } else if (discoveryFailedLast) {
+    state = "failed";
+    const fail = lastFailure.detail || {};
+    headline = "推荐加载失败（" + (fail.trigger || "unknown") + "）";
+    detail = "失败耗时：" + (fail.durationMs ?? "未知") + " ms；原因：" + (fail.message || "未提供错误文本") + "。";
+    if (newerTransportError && transportDetail.errorName === "TypeError" && /Failed to fetch/i.test(transportDetail.errorMessage || "")) {
+      detail += " 最近上游请求：" + (transportDetail.method || "?") + " " + (transportDetail.target || "?") +
+        "（" + (transportDetail.durationMs ?? "?") + " ms，Request ID " + (transportDetail.requestId || "未知") + "）。";
+      recommendation = transportDetail.preflightLikely
+        ? "该跨域请求含非简单请求头或非简单 Content-Type，浏览器很可能先发 OPTIONS 预检；请在 DevTools Network 查看 OPTIONS/拒绝原因。页面脚本无法直接读取被拦截的预检响应。TLS、DNS 或网络故障也仍有可能。"
+        : "Fetch 未提供可读取的 HTTP Response；需结合浏览器 Network 判断 CORS、TLS、DNS 或网络原因，不应仅凭此错误断言 CORS。";
+    } else recommendation = "打开 DevTools Network 对照最后一个请求阶段；全直连不会通过 CF API 偷偷回退。";
+  } else if (newerTransportError) {
+    state = "transport-failed"; headline = "浏览器直连请求失败，未取得可读取的响应";
+    detail = "最近请求：" + (transportDetail.method || "?") + " " + (transportDetail.target || "?") +
+      "；错误：" + (transportDetail.errorName || "?") + " / " + (transportDetail.errorMessage || "未知") +
+      "；耗时：" + (transportDetail.durationMs ?? "?") + " ms；Request ID：" + (transportDetail.requestId || "未知") + "。";
+    recommendation = transportDetail.preflightLikely
+      ? "跨域请求的 OPTIONS 预检是重点检查点，但仅凭 Fetch 错误不能确认；请核对 Network 中 OPTIONS、Allow-Origin、Allow-Credentials 和 Allow-Headers。"
+      : "检查浏览器 Network、TLS、DNS 与网络连接；当前脚本没有看到 HTTP 状态码。";
+  } else if (lastSDKFailure && (!lastSDKSuccess || lastSDKFailure.seq > lastSDKSuccess.seq)) {
+    state = "sdk-failed"; headline = "SDK 调用失败";
+    detail = (lastSDKFailure.detail && lastSDKFailure.detail.method || "SDK") + "：" +
+      (lastSDKFailure.detail && lastSDKFailure.detail.message || "未提供错误文本");
+    recommendation = "查看前序 transport/profile/WASM 事件，以判断失败在初始化、本地档案还是上游请求。";
+  } else if (events.some((item) => item.event === "discover.autoload.start")) {
+    state = "loading"; headline = "正在自动加载推荐";
+    detail = "SDK 已开始加载流程；请等待 transport.response、transport.error 或 discover.load.failed 事件。";
+    recommendation = "若长时间停留，检查最后一个事件和 elapsedMs。";
+  }
+  return {
+    state, headline, detail, recommendation,
+    counts: {
+      currentRunEvents: events.length, transportRequests: requests.length, readableResponses: responses.length,
+      transportErrors: failures.length, sdkCallFailures: events.filter((item) => item.event === "sdk.call.failed").length,
+      autoLoadAttempts: events.filter((item) => item.event === "discover.autoload.start").length,
+      retryAttempts: events.filter((item) => item.event === "discover.load.start").length
+    }
   };
 }
 
@@ -72,30 +176,40 @@ function renderDirectDebug() {
   if (count) count.textContent = String(directDebugEvents.length);
   const summary = $("#direct-debug-summary");
   if (summary) summary.textContent =
-    "全直连试验 · " + directDebugEvents.length + " 条事件 · " +
-    (navigator.onLine ? "网络在线" : "浏览器离线") + " · " +
-    (globalThis.isSecureContext ? "安全上下文" : "非安全上下文") +
+    "全直连 · " + directDebugEvents.length + " 条累计事件 / " + currentRunEvents().length + " 条本次打开事件 · " +
+    (navigator.onLine ? "在线" : "离线") + " · " +
+    (globalThis.isSecureContext ? "HTTPS 安全上下文" : "非安全上下文") +
+    " · Cookie " + (navigator.cookieEnabled ? "已启用" : "已禁用") +
     " · IndexedDB " + (typeof indexedDB !== "undefined" ? "可用" : "不可用") +
+    " · WASM " + (typeof WebAssembly === "object" ? "可用" : "不可用") +
     " · EME " + (typeof navigator.requestMediaKeySystemAccess === "function" ? "可用" : "不可用");
+  const assessment = directDiagnosticAssessment();
+  const assessmentNode = $("#direct-debug-assessment");
+  if (assessmentNode) assessmentNode.textContent =
+    assessment.headline + "
+" + assessment.detail + "
+建议：" + assessment.recommendation +
+    "
+本次运行统计：" + JSON.stringify(assessment.counts);
   if (output) {
     output.textContent = directDebugEvents.map((item) =>
-      item.time + " [" + String(item.level || "debug").toUpperCase() + "] " +
+      item.time + " " + (item.seq ? "#" + item.seq : "") +
+      (Number.isFinite(item.elapsedMs) ? " +" + item.elapsedMs + "ms" : "") +
+      " [" + String(item.level || "debug").toUpperCase() + "] " +
       item.event + " " + JSON.stringify(item.detail || {})
-    ).join("\n") || "还没有事件。打开推荐、搜索或选择分集后，真实浏览器传输事件会显示在这里。";
+    ).join("
+") || "等待自动初始化与推荐请求事件…";
     output.scrollTop = output.scrollHeight;
   }
 }
 
 function directDebugBundle() {
   return {
-    app: "贝小果 Next",
-    version: "0.1.26",
-    connectionMode: "full-direct",
+    app: "贝小果 Next", version: DIRECT_APP_VERSION, connectionMode: "full-direct",
     capturedAt: new Date().toISOString(),
-    page: { origin: location.origin, path: location.pathname },
-    capabilities: directCapabilities(),
-    eventCount: directDebugEvents.length,
-    events: directDebugEvents
+    page: { origin: location.origin, path: location.pathname, visibilityState: document.visibilityState, referrerPolicy: document.referrerPolicy || "" },
+    capabilities: directCapabilities(), assessment: directDiagnosticAssessment(),
+    eventCount: directDebugEvents.length, currentRunEventCount: currentRunEvents().length, events: directDebugEvents
   };
 }
 
@@ -142,7 +256,7 @@ function showStatus(message, type = "info") {
 async function getSDK() {
   if (!apiPromise) {
     showStatus("正在初始化浏览器本地 SDK…");
-    debugWrite("info", "sdk.runtime.initialize", { version: "0.1.26", connectionMode: "full-direct" });
+    debugWrite("info", "sdk.runtime.initialize", { version: "0.1.27", connectionMode: "full-direct" });
     apiPromise = createOpenHongguoClient({
       onEvent: (event) => debugWrite(event.level || "debug", event.event || "transport.event", event.detail || {})
     });
@@ -232,15 +346,40 @@ function refreshCount() {
   $("#favorite-count").textContent = String(listFavorites().length);
 }
 
-async function loadDiscover() {
+async function loadDiscover(options = {}) {
+  const trigger = options.trigger || "manual";
+  if (directLoadInFlight) {
+    debugWrite("warn", "discover.load.skipped", { trigger, reason: "another-discover-request-is-running" });
+    return;
+  }
+  directLoadInFlight = true;
+  const attempt = ++directLoadAttemptCount;
+  const startedAt = performance.now();
+  const button = $("#load-discover");
   showView("discover");
-  cardHost.innerHTML = '<div class="loading">正在加载推荐…</div>';
+  cardHost.innerHTML = '<div class="loading">正在自动连接红果上游并加载推荐…</div>';
+  if (button) { button.disabled = true; button.textContent = trigger === "automatic" ? "自动连接中…" : "正在重新加载…"; }
+  debugWrite("info", trigger === "automatic" ? "discover.autoload.start" : "discover.load.start", {
+    trigger, attempt, method: "discover", automatic: trigger === "automatic", online: navigator.onLine
+  });
   try {
     const page = await callSDK("discover", [{}]);
-    renderSeries(page.items || []);
+    const items = page && Array.isArray(page.items) ? page.items : [];
+    renderSeries(items);
+    const durationMs = Math.round(performance.now() - startedAt);
+    debugWrite("info", "discover.load.success", { trigger, attempt, durationMs, itemCount: items.length, hasMore: !!(page && page.has_more) });
     showStatus("推荐已加载。收藏与播放记录只保存在本机浏览器。", "success");
-  } catch {
-    cardHost.innerHTML = '<div class="empty-state">推荐暂时无法加载。请检查网络后重试。</div>';
+  } catch (error) {
+    const durationMs = Math.round(performance.now() - startedAt);
+    const message = String(error && error.message || error || "未知错误");
+    debugWrite("error", "discover.load.failed", { trigger, attempt, durationMs, message, online: navigator.onLine });
+    cardHost.innerHTML = '<div class="empty-state"><strong>全直连推荐加载失败</strong><p>' + escapeHtml(message) +
+      '</p><p>详细请求阶段、目标主机、耗时及浏览器错误已保存到 DEBUG。无需再次手动加载才能生成日志。</p></div>';
+    showStatus("全直连自动加载失败。打开 DEBUG 查看失败阶段并复制诊断包；如需复测，点击“重新加载推荐”。", "error");
+  } finally {
+    directLoadInFlight = false;
+    if (button) { button.disabled = false; button.textContent = "重新加载推荐 ↻"; }
+    debugWrite("debug", "discover.load.finish", { trigger, attempt, durationMs: Math.round(performance.now() - startedAt), inFlight: false });
   }
 }
 
@@ -418,12 +557,38 @@ $("#direct-mode-apply").addEventListener("click", () => {
     location.reload();
   }
 });
+window.addEventListener("online", () => debugWrite("info", "browser.online", { online: true }));
+window.addEventListener("offline", () => debugWrite("warn", "browser.online", { online: false }));
+document.addEventListener("visibilitychange", () => debugWrite("debug", "page.visibilitychange", { visibilityState: document.visibilityState }));
+window.addEventListener("pageshow", (event) => debugWrite("debug", "page.show", { persisted: !!event.persisted, visibilityState: document.visibilityState }));
+window.addEventListener("pagehide", (event) => debugWrite("debug", "page.hide", { persisted: !!event.persisted, visibilityState: document.visibilityState }));
+document.addEventListener("securitypolicyviolation", (event) => {
+  let blockedTarget = String(event.blockedURI || "");
+  try { const url = new URL(blockedTarget, location.href); blockedTarget = url.origin + url.pathname; }
+  catch { if (blockedTarget.length > 80) blockedTarget = blockedTarget.slice(0, 80); }
+  let sourceFile = "";
+  try { sourceFile = event.sourceFile ? new URL(event.sourceFile, location.href).pathname : ""; } catch {}
+  debugWrite("error", "browser.securitypolicyviolation", {
+    violatedDirective: event.violatedDirective || "", effectiveDirective: event.effectiveDirective || "",
+    blockedTarget, disposition: event.disposition || "", sourceFile, lineNumber: event.lineNumber || 0
+  });
+});
+const browserNetworkConnection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+if (browserNetworkConnection && typeof browserNetworkConnection.addEventListener === "function") {
+  browserNetworkConnection.addEventListener("change", () => debugWrite("debug", "browser.network.change", {
+    effectiveType: browserNetworkConnection.effectiveType || "",
+    downlinkMbps: Number.isFinite(browserNetworkConnection.downlink) ? browserNetworkConnection.downlink : null,
+    rttMs: Number.isFinite(browserNetworkConnection.rtt) ? browserNetworkConnection.rtt : null,
+    saveData: !!browserNetworkConnection.saveData
+  }));
+}
 window.addEventListener("error", (event) => {
+  let source = "";
+  try { source = event.filename ? new URL(event.filename, location.href).pathname : ""; } catch {}
   debugWrite("error", "window.error", {
-    message: event.message || "Unknown script error",
-    source: event.filename ? new URL(event.filename, location.href).pathname : "",
-    line: event.lineno || 0,
-    column: event.colno || 0
+    message: event.message || "Unknown script error", errorName: event.error && event.error.name || "",
+    stack: String(event.error && event.error.stack || "").split("\n").slice(0, 6).join(" | "),
+    source, line: event.lineno || 0, column: event.colno || 0
   });
 });
 window.addEventListener("unhandledrejection", (event) => {
@@ -437,7 +602,7 @@ window.addEventListener("unhandledrejection", (event) => {
 document.querySelectorAll("[data-view]").forEach((button) => {
   button.addEventListener("click", () => showView(button.dataset.view));
 });
-$("#load-discover").addEventListener("click", () => { void loadDiscover(); });
+$("#load-discover").addEventListener("click", () => { void loadDiscover({ trigger: "manual" }); });
 $("#search-form").addEventListener("submit", (event) => {
   event.preventDefault();
   void searchSeries($("#search-input").value);
@@ -482,6 +647,11 @@ refreshCount();
 showView("discover");
 renderSeries([]);
 debugWrite("info", "app.start", {
-  version: "0.1.26", connectionMode: "full-direct",
-  page: location.pathname, capabilities: directCapabilities()
+  version: DIRECT_APP_VERSION, connectionMode: "full-direct",
+  page: location.pathname, pageRunId: DIRECT_PAGE_RUN_ID, capabilities: directCapabilities()
 });
+debugWrite("info", "app.autoload.scheduled", {
+  trigger: "automatic", method: "discover", delayMs: 0,
+  note: "页面进入后自动尝试一次；失败不盲目循环重试，仍可从页面按钮手动重试。"
+});
+queueMicrotask(() => { void loadDiscover({ trigger: "automatic" }); });
