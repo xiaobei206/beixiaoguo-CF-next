@@ -4,7 +4,7 @@ import { ensureCencRuntime } from "../../cenc-runtime.js";
 import { openMediaSession, parseByteRange, parseContentRange, safeMediaSource, sealMediaSession } from "../../media-session.js";
 import { resolveMediaSourceForDiagnostic } from "../../media-source-diagnostic.js";
 
-const VERSION = "0.1.26";
+const VERSION = "0.1.27";
 const MAX_CLIENTS = 128;
 const MAX_PROFILES = 256;
 const clients = new Map();
