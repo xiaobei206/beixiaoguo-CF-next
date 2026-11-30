@@ -691,16 +691,23 @@
     const sourceUrl = imageSourceDetails(image);
     const originalHost = sourceUrl ? sourceUrl.hostname : "";
     const requiresClientDecode = !!sourceUrl && isHeicSourceUrl(sourceUrl) && !browserSupportsNativeHeicForUi();
-    debugWrite(requiresClientDecode ? "error" : "warn", requiresClientDecode ? "image.heic.raw-source.display-failed" : "image.load.error", {
+    const canUseClientHeicFallback = requiresClientDecode && isAllowedHeicSource(sourceUrl);
+    const diagnosticLevel = canUseClientHeicFallback ? "info" : requiresClientDecode ? "error" : "warn";
+    const diagnosticEvent = canUseClientHeicFallback
+      ? "image.heic.fallback.required"
+      : requiresClientDecode
+        ? "image.heic.raw-source.display-failed"
+        : "image.load.error";
+    debugWrite(diagnosticLevel, diagnosticEvent, {
       proxyHost:imageHost, sourceHost:originalHost,
       sourceFormat:sourceUrl ? sourceUrl.pathname.split(".").pop().toLowerCase() : "",
       retryCount:Number(image.dataset.retryCount) || 0,
-      action:requiresClientDecode ? "client-heic-conversion" : "normal-retry"
+      action:canUseClientHeicFallback ? "client-heic-conversion" : requiresClientDecode ? "placeholder-replacement" : "normal-retry"
     });
 
     // Unsupported browsers request original HEIC bytes and convert locally.
     if (requiresClientDecode) {
-      if (isAllowedHeicSource(sourceUrl)) {
+      if (canUseClientHeicFallback) {
         enableClientHeicFallback(image, sourceUrl);
       } else {
         replaceBrokenGridImage(image);
@@ -2500,6 +2507,12 @@
     const target = event.target;
     if (target && target.tagName === "IMG") {
       if (target.dataset && target.dataset.heicFallbackAttempted === "1") return;
+      const sourceUrl = imageSourceDetails(target);
+      const expectedHeicFallback = !!sourceUrl && isHeicSourceUrl(sourceUrl) &&
+        isAllowedHeicSource(sourceUrl) && !browserSupportsNativeHeicForUi();
+      // The container-level image handler records this as an expected fallback below.
+      // Do not emit a second generic warning for the same, known unsupported HEIC source.
+      if (expectedHeicFallback) return;
       let host = "";
       try { host = new URL(target.currentSrc || target.src).hostname; } catch (_) {}
       debugWrite("warn", "image.resource.error", {host});
