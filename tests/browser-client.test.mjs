@@ -36,7 +36,7 @@ test("CF-compatible main client exposes a one-click switch to full-direct mode",
 
 test("full-direct page uses the browser SDK and exposes its own detailed DEBUG surface", () => {
   assert.match(directHTML, /贝小果 Next · 全直连实验/);
-  assert.match(directHTML, /\/assets\/direct-app\.js\?v=0\.1\.26/);
+  assert.match(directHTML, /\/assets\/direct-app\.js\?v=0\.1\.27/);
   assert.match(directHTML, /id="direct-debug-dialog"/);
   assert.match(directHTML, /id="direct-debug-copy"/);
   assert.match(directHTML, /id="direct-mode-select"/);
@@ -46,6 +46,10 @@ test("full-direct page uses the browser SDK and exposes its own detailed DEBUG s
   assert.match(directApp, /callSDK\("resolvePlayback"/);
   assert.match(directApp, /event\.event \|\| "transport\.event"/);
   assert.match(directApp, /window\.unhandledrejection/);
+  assert.match(directApp, /discover\.autoload\.start/);
+  assert.match(directApp, /queueMicrotask\(\(\) => \{ void loadDiscover\(\{ trigger: "automatic" \}\); \}\)/);
+  assert.match(directApp, /directDiagnosticAssessment\(\)/);
+  assert.match(directHTML, /id="direct-debug-assessment"/);
   assert.match(runtime, /transport\.request/);
   assert.match(runtime, /transport\.response/);
   assert.match(runtime, /access-control-allow-origin/);
@@ -106,6 +110,7 @@ test("browser transport records request, response headers and failure details fo
 test("browser transport preserves the exact Fetch failure in DEBUG instead of a generic transport message", async () => {
   const events = [];
   const transport = createBrowserTransport(async () => { throw new TypeError("Failed to fetch"); }, {
+    clientOrigin: "https://client.example.test",
     onEvent: (event) => events.push(event)
   });
   await assert.rejects(
@@ -117,8 +122,16 @@ test("browser transport preserves the exact Fetch failure in DEBUG instead of a 
   assert.equal(failure.detail.target, "https://log.example.test/service/2/device_register/");
   assert.equal(failure.detail.errorName, "TypeError");
   assert.equal(failure.detail.errorMessage, "Failed to fetch");
-  assert.match(failure.detail.hint, /CORS\/OPTIONS/);
+  assert.match(failure.detail.hint, /OPTIONS/);
   assert.deepEqual(failure.detail.queryKeys, ["req_id"]);
+  assert.equal(failure.detail.crossOrigin, true);
+  assert.equal(failure.detail.preflightLikely, true);
+  assert.equal(failure.detail.errorCategory, "fetch-unreadable");
+  assert.ok(failure.detail.requestId);
+  const request = events.find((event) => event.event === "transport.request");
+  assert.equal(request.detail.requestId, failure.detail.requestId);
+  assert.equal(request.detail.preflightLikely, true);
+  assert.ok(Array.isArray(request.detail.preflightReasons));
 });
 
 test("browser transport reports oversized response and timeout/network conditions", async () => {
