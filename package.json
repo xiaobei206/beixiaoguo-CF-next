@@ -1,6 +1,6 @@
 {
   "name": "beixiaoguo-cf-next",
-  "version": "0.1.26",
+  "version": "0.1.27",
   "private": true,
   "type": "module",
   "description": "贝小果 Next：可切换直连等级的匿名浏览器客户端与 Cloudflare 边缘实验线",
