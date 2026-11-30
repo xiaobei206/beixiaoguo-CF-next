@@ -157,7 +157,11 @@ if (imageProxyOptions.includes("cf:") || imageProxyOptions.includes('format: "we
 if (worker.includes("image.cache.hit") || worker.includes("image.cache.stored") || worker.includes("image.cache.inflight.join") || worker.includes("IMAGE_EDGE_CACHE_TTL_SECONDS") || worker.includes("IMAGE_TRANSFORM_UNAVAILABLE") || worker.includes("image.transform.unavailable") || worker.includes("cf: { image:")) throw new Error("Cloudflare-side HEIC conversion/cache must be removed.");
 if (!worker.includes("heic|heif") || !worker.includes("X-BXG-Image-Transform")) throw new Error("The raw image proxy must validate image MIME types and identify the no-transform path.");
 if (worker.includes("stale-while-revalidate=86400")) throw new Error("Cache API transformed responses must not claim unsupported stale-while-revalidate behavior.");
-if (!js.includes("image.heic.client-convert.failed") || !js.includes("image.heic.client-convert.display-failed")) throw new Error("Client HEIC decode and display failures must be recorded with diagnostics.");
+if (!js.includes("image.heic.client-convert.failed") || !js.includes("image.heic.client-convert.display-failed") ||
+    !js.includes("image.heic.fallback.required") || !js.includes("expectedHeicFallback") ||
+    !js.includes("canUseClientHeicFallback")) {
+  throw new Error("HEIC fallback must be distinguishable from a real image conversion/display failure.");
+}
 if (!js.includes('proxy.searchParams.set("url", parsed.href)') || !js.includes('captureEdgeTrace(response)')) throw new Error("Frontend must proxy FQ Novel posters and collect per-request edge traces");
 if (!worker.includes('url.searchParams.get("sdk") === "probe" && context.env?.BXG_SMOKE_TEST === "1"')) throw new Error("The network-free WASM probe must remain gated to local smoke tests");
 if (!patcher.includes("__BXG_OPENHONGGUO_GO") || !patcher.includes("Go runtime recovery") || !patcher.includes("Go runtime exit monitor")) throw new Error("Go/WASM runtime recovery and exit monitoring patch is missing");
