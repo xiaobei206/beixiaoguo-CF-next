@@ -36,8 +36,12 @@ const directJs = await readFile("public/assets/direct-app.js", "utf8");
 const directRuntime = await readFile("public/assets/openhongguo-runtime.js", "utf8");
 if (!directHtml.includes('id="direct-debug-dialog"') || !directHtml.includes('id="direct-mode-select"') ||
     !directHtml.includes('href="/"') || !directJs.includes('connectionMode: "full-direct"') ||
-    !directJs.includes('window.unhandledrejection') || !directRuntime.includes('"transport.error"') ||
-    !directRuntime.includes('"transport.response"') || !directRuntime.includes("access-control-allow-origin")) {
+    !directJs.includes('window.unhandledrejection') || !directJs.includes('discover.autoload.start') ||
+    !directJs.includes('directDiagnosticAssessment()') || !directHtml.includes('id="direct-debug-assessment"') ||
+    !directRuntime.includes('"transport.error"') || !directRuntime.includes('"transport.response"') ||
+    !directRuntime.includes("preflightLikely") || !directRuntime.includes("requestId") ||
+    !directRuntime.includes("sdk.wasm.load.start") || !directRuntime.includes("transport.body.read") ||
+    !directRuntime.includes("access-control-allow-origin")) {
   throw new Error("Full-direct experiment must expose browser transport, CORS and runtime DEBUG evidence.");
 }
 if (!directHtml.includes("/assets/direct-app.js?v=" + version) ||
