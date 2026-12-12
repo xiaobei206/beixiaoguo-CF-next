@@ -71,7 +71,12 @@ const patchedInstantiate = `const instantiated = await WebAssembly.instantiate(b
     }`;
 
 
-const runtimePromiseLine = "  })();\n  return runtime;";
+const runtimePromiseLine = `  })().catch((err) => {
+    // Do not pin a rejected initialization promise for the lifetime of the process.
+    runtime = undefined;
+    throw err;
+  });
+  return runtime;`;
 const patchedRuntimePromise = `  })().catch((error) => {
     const go = globalThis.__BXG_OPENHONGGUO_GO;
     if (go) go.exited = true;
@@ -79,6 +84,7 @@ const patchedRuntimePromise = `  })().catch((error) => {
     globalThis.__BXG_OPENHONGGUO_STATE = {
       ...previousState,
       generation: Number(previousState.generation || globalThis.__BXG_OPENHONGGUO_GENERATION) || 0,
+      startedAt: previousState.startedAt || Date.now(),
       exited: true, runStatus: "initialization-failed", exitedAt: Date.now(),
       error: String(error?.message || error).slice(0, 240)
     };
