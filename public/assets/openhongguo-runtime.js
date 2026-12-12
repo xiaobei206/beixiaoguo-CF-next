@@ -3,7 +3,7 @@ const PROFILE_STORE = "sdk";
 const PROFILE_KEY = "anonymous-profile";
 const COOKIE_SENTINEL = "__bxg_browser_managed_cookie__";
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
-const RUNTIME_ASSET_VERSION = "0.1.63";
+const RUNTIME_ASSET_VERSION = "0.1.64";
 
 let runtimePromise = null;
 let transportRequestSequence = 0;

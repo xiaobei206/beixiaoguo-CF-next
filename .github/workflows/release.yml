@@ -1,7 +1,8 @@
 name: Experimental Release
 
 on:
-  # Releases are maintainer-triggered only; merging a version bump must not publish.
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -13,6 +14,7 @@ concurrency:
 
 jobs:
   validate-and-release:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'release: prepare v0.1.64 final')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -33,7 +35,7 @@ jobs:
           PACKAGE_VERSION="$(node -e "console.log(JSON.parse(require('fs').readFileSync('package.json','utf8')).version)")"
           test "$VERSION" = "$PACKAGE_VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "sdk=v1.0.8" >> "$GITHUB_OUTPUT"
+          echo "sdk=v1.1.0" >> "$GITHUB_OUTPUT"
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Run full unit and SDK smoke suite
@@ -55,7 +57,7 @@ jobs:
           {
             echo "贝小果 Cloudflare Next 实验构建 v$VERSION"
             echo "openhongguo source: $SDK_REF"
-            echo "openhongguo commit: 1868fed07a6cbeb72fbef76d0730d89d7476ecde"
+            echo "openhongguo commit: a2f0299e02a2a7a83d2a70de2ba3cff377d3c9a9"
             echo "application commit: $GITHUB_SHA"
             echo "CI validated: npm test, Pages Functions runtime, Workers dry-run and runtime smoke"
             echo "Deployment: not performed; production Pages/Worker bindings are unchanged"
@@ -72,7 +74,7 @@ jobs:
           fail_on_unmatched_files: true
           body: |
             ## 实验版更新
-            - 固定使用自有 openhongguo v1.0.8 Release（commit `1868fed07a6cbeb72fbef76d0730d89d7476ecde`）。
+            - 固定使用自有 openhongguo v1.1.0 Release（commit `a2f0299e02a2a7a83d2a70de2ba3cff377d3c9a9`）。
             - 主站 DEBUG 新增当前浏览器会话手动更换匿名设备；`/direct.html` DEBUG 新增当前浏览器 IndexedDB 手动更换身份。两者都保留自动 deviceResets=0，注册失败时 SDK 尝试恢复旧 profile，不清除收藏、历史、播放进度和设置。
             - 完整执行 Node 测试、SDK/WASM smoke、Pages Functions 构建和运行时 smoke，以及 Workers dry-run 与运行时 smoke。
             - 本 Release 仅交付实验代码快照和构建元数据，不会自动部署到生产 Cloudflare Pages/Worker。

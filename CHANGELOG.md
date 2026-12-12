@@ -1,3 +1,10 @@
+## [0.1.64] - 2026-12-12
+
+### openhongguo v1.1.0 SDK 基线升级
+- Go/WASM 构建固定升级至自有正式 Release `openhongguo v1.1.0`，源码 commit `a2f0299e02a2a7a83d2a70de2ba3cff377d3c9a9`；构建脚本校验 tag 与精确 SHA，并执行 SDK Go vet/test。
+- 同步 Node/WASM、Pages Functions 与 Workers 构建及 SDK smoke test；所有 HTML、JS、Route B 与 Go API 资源缓存键统一到 v0.1.64。
+- 本 Release 仍为实验 prerelease，只发布源码与构建元数据，不部署生产 Cloudflare Pages/Worker，也不改变生产域名、DNS 或 routes。
+
 ## [0.1.63] - 2026-12-11
 
 ### Route B 默认播放与 DEBUG 诊断总开关

@@ -358,10 +358,10 @@ if (routes.version !== 1 || !routes.include?.includes("/api/*")) throw new Error
 
 if (!js.includes('const APP_VERSION = "' + version + '";')) throw new Error("DEBUG app version does not match VERSION.");
 const packageInfo = JSON.parse(await readFile("package.json", "utf8"));
-if (!rootGoMod.includes("require github.com/beilunyang/openhongguo v1.0.8") ||
-    !rootGoMod.includes("replace github.com/beilunyang/openhongguo => github.com/xiaobei206/openhongguo v1.0.8") ||
+if (!rootGoMod.includes("require github.com/beilunyang/openhongguo v1.1.0") ||
+    !rootGoMod.includes("replace github.com/beilunyang/openhongguo => github.com/xiaobei206/openhongguo v1.1.0") ||
     packageInfo.scripts?.["build:openhongguo-wasm"] !== "node scripts/build-openhongguo-wasm.mjs") {
-  throw new Error("The optional standalone browser WASM build and root Go module must remain pinned to openhongguo v1.0.8.");
+  throw new Error("The optional standalone browser WASM build and root Go module must remain pinned to openhongguo v1.1.0.");
 }
 if (worker.includes("Cloudflare Worker Secrets 中配置 BXG_MEDIA_SECRET")) throw new Error("Secret error still uses the generic Worker-only wording.");
 if (!worker.includes("mediaSecretSetupMessage(runtimeName)") || !worker.includes("Pages 和独立 Worker 的 Secrets 不会自动共享")) throw new Error("Secret error must explain runtime-specific setup and independent environments.");
@@ -397,7 +397,7 @@ if (!js.includes("window.HeicTo") || !js.includes('type:"image/jpeg"') || !js.in
 if (!worker.includes('url.searchParams.get("mode") === "source"') || !worker.includes("IMAGE_SOURCE_MODE_METHOD_NOT_ALLOWED") || !worker.includes("IMAGE_SOURCE_MODE_INVALID")) throw new Error("The opt-in source-only mode must be GET-only and HEIC/HEIF-only.");
 if (packageInfo.dependencies?.openhongguo) throw new Error("Do not install the stale npm openhongguo WASM package; build xiaobei206/openhongguo directly.");
 if (!sdkBuildScript.includes("func hvccRequiredDPB") || !sdkBuildScript.includes("internal/media/hevc.go")) throw new Error("SDK build must enforce the HEVC VPS DPB-aware level normalizer.");
-if (!sdkBuildScript.includes("xiaobei206/openhongguo.git") || !sdkBuildScript.includes("GO_SHA256") || !sdkBuildScript.includes('["test", "./..."]') || !sdkBuildScript.includes('|| SDK_RELEASE_REF') || !sdkBuildScript.includes('const SDK_RELEASE_REF = "v1.0.8";') || !sdkBuildScript.includes('const SDK_RELEASE_COMMIT = "1868fed07a6cbeb72fbef76d0730d89d7476ecde";') || !sdkBuildScript.includes('["fetch", "--depth", "1", "origin", SDK_REF]')) throw new Error("Build must fetch the pinned v1.0.6 or explicitly overridden self-owned openhongguo ref, verify it and run tests.");
+if (!sdkBuildScript.includes("xiaobei206/openhongguo.git") || !sdkBuildScript.includes("GO_SHA256") || !sdkBuildScript.includes('["test", "./..."]') || !sdkBuildScript.includes('|| SDK_RELEASE_REF') || !sdkBuildScript.includes('const SDK_RELEASE_REF = "v1.1.0";') || !sdkBuildScript.includes('const SDK_RELEASE_COMMIT = "a2f0299e02a2a7a83d2a70de2ba3cff377d3c9a9";') || !sdkBuildScript.includes('["fetch", "--depth", "1", "origin", SDK_REF]')) throw new Error("Build must fetch the pinned v1.0.6 or explicitly overridden self-owned openhongguo ref, verify it and run tests.");
 if (!sdkBuildInfo.includes('"repository":"xiaobei206/openhongguo"') || !sdkBuildInfo.includes('"playbackFallback":"video_tab"') || !sdkBuildInfo.includes('"deviceHeartbeat":true') || !sdkBuildInfo.includes('"cencRangeDecrypt":true')) throw new Error("Packaged WASM was not built from the self-owned playback SDK.");
 if (!sdkBuildInfo.includes('"miniReelPlaybackIdentity":true') || !sdkBuildInfo.includes('"miniReelIdentityTTLHours":2')) throw new Error("Packaged WASM must expose the separate two-hour MiniReel playback identity.");
 if (!worker.includes(`const VERSION = "${version}";`)) throw new Error("Functions version does not match VERSION");

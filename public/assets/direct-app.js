@@ -1,6 +1,6 @@
-import { createOpenHongguoClient } from "./openhongguo-runtime.js?v=0.1.63";
-import { listFavorites, isFavorite, toggleFavorite, listHistory, recordHistory, clearHistory } from "./local-data.js?v=0.1.63";
-import { startClearKeyPlayback, startDirectPlayback } from "./clear-key.js?v=0.1.63";
+import { createOpenHongguoClient } from "./openhongguo-runtime.js?v=0.1.64";
+import { listFavorites, isFavorite, toggleFavorite, listHistory, recordHistory, clearHistory } from "./local-data.js?v=0.1.64";
+import { startClearKeyPlayback, startDirectPlayback } from "./clear-key.js?v=0.1.64";
 
 const $ = (selector) => document.querySelector(selector);
 const statusNode = $("#app-status");
@@ -24,7 +24,7 @@ try {
   const saved = JSON.parse(sessionStorage.getItem(DIRECT_DEBUG_KEY) || "[]");
   if (Array.isArray(saved)) directDebugEvents = saved.slice(-DIRECT_DEBUG_LIMIT);
 } catch {}
-const DIRECT_APP_VERSION = "0.1.63";
+const DIRECT_APP_VERSION = "0.1.64";
 const DIRECT_PAGE_STARTED_AT = performance.now();
 const DIRECT_PAGE_RUN_ID = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
   ? crypto.randomUUID()
