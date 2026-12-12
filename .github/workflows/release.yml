@@ -3,6 +3,7 @@ name: Experimental Release
 on:
   push:
     branches: [main]
+    paths: [VERSION]
   workflow_dispatch:
 
 permissions:
@@ -14,7 +15,6 @@ concurrency:
 
 jobs:
   validate-and-release:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'release: prepare v0.1.64 final')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

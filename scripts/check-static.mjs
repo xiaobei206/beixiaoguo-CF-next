@@ -72,8 +72,8 @@ if (!worker.includes("context.waitUntil(runWarm().catch(() => {}))") ||
     !worker.includes("runtimeName, 1") ||
     !releaseWorkflow.split(/\r?\n/).some((line) => line.trim() === "workflow_dispatch:") ||
     (releaseWorkflow.split(/\r?\n/).some((line) => line.trim() === "push:") &&
-      !releaseWorkflow.includes("contains(github.event.head_commit.message, 'release: prepare v0.1.64 final')"))) {
-  throw new Error("Protected-media warming must be backgrounded with concurrency 1; push releases require the explicit v0.1.64 marker.");
+      !releaseWorkflow.includes("paths: [VERSION]"))) {
+  throw new Error("Protected-media warming must be backgrounded with concurrency 1; push releases must be limited to VERSION changes.");
 }
 const rootGoMod = await readFile("go.mod", "utf8");
 if (routeBSource !== publicRouteB ||
